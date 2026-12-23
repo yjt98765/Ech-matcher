@@ -25,6 +25,7 @@ def match(
         matched_qubits: Dict[int, int] = {},
         cost: int = 0,
         pindex: int = 0,
+        early_exit: bool = True
     ) -> None:
     """Match a pattern graph to a circuit graph.
 
@@ -57,11 +58,12 @@ def match(
             best_cost = cost
         return
 
-    # Early return if the current matched gate count plus the remaining gates in the pattern is less than the best cost
-    max_possible_cost = calculate_cost(list(matched_gates.keys()) + pattern.gates[pindex:last_try_index], cost_dict)
-    if max_possible_cost <= best_cost:
-        # print(f"{len(matched_gates)=}, {len(pattern.gates)=}")
-        return
+    if early_exit:
+        # Early return if the current matched gate count plus the remaining gates in the pattern is less than the best cost
+        max_possible_cost = calculate_cost(list(matched_gates.keys()) + pattern.gates[pindex:last_try_index], cost_dict)
+        if max_possible_cost <= best_cost:
+            # print(f"{len(matched_gates)=}, {len(pattern.gates)=}")
+            return
 
     # Make sure current gate forms a valid subcircuit with the previously matched gates
     tgate = pattern.gates[pindex]
@@ -99,10 +101,16 @@ def match(
                 for tq, cq in zip(free_qubits_t, p):
                     matched_qubits_n[tq] = cq
                     map_nodes(matched_nodes_n, tq, cq, tgate, candidate)
-                match(cir, pattern, cost_dict, matched_nodes_n, matched_gates_n, matched_qubits_n, new_cost, pindex + 1)
+                match(
+                    cir, pattern, cost_dict, matched_nodes_n, matched_gates_n, matched_qubits_n,
+                    new_cost, pindex + 1, early_exit
+                )
 
     # Skip current gate
-    match(cir, pattern, cost_dict, matched_nodes, matched_gates, matched_qubits, cost, pindex + 1)
+    match(
+        cir, pattern, cost_dict, matched_nodes, matched_gates, matched_qubits,
+        cost, pindex + 1, early_exit
+    )
 
 def map_nodes(
         matched_nodes: Dict[Node_P, Node_P],
@@ -399,13 +407,22 @@ def calculate_cost(gates: Iterable[Gate], cost_dict: Dict[tuple[str, int], int])
     return total_cost
 
 def preprocess_cost_dict(cost_dict: Dict[tuple[str, int], int] | None) -> Dict[tuple[str, int], int]:
-    """Preprocess the cost dictionary to fit the special Gate definition of phase gates.
+    """Convert gate costs to the representation used by :class:`Gate`.
+
+    Cost-dictionary keys use ``(gate_name, number_of_control_qubits)``.  Phase
+    gates (``p``, ``z``, ``s``, ``sdg``, ``t``, and ``tdg``) store their target
+    in ``Gate.q_c`` as well, so their internal key has one more qubit than the
+    corresponding user-facing control count.  This function applies that
+    adjustment to a custom dictionary and returns a new dictionary without
+    modifying the input.  If ``cost_dict`` is ``None``, the built-in weighted
+    gate costs are returned in the internal representation.
 
     Args:
-        cost_dict: The original cost dictionary.
+        cost_dict: Optional mapping from gate names and control-qubit counts to
+            positive integer costs.
 
     Returns:
-        Dict[tuple[str, int], int]: The preprocessed cost dictionary with default values for missing keys.
+        A cost dictionary keyed for direct lookup with ``Gate.q_c`` sizes.
     """
     if cost_dict is None:
         # Return a default cost dictionary if none is provided
@@ -441,6 +458,7 @@ def opt_with_patterns(
         cir: Circuit,
         patterns: list[Circuit],
         cost_dict: Dict[tuple[str, int], int] | None = None,
+        early_exit: bool = True
     ) -> Circuit:
     """Optimize ``cir`` with multiple patterns."""
     global best_matched_nodes, best_matched_gates, best_matched_qubits, best_cost
@@ -476,7 +494,10 @@ def opt_with_patterns(
                 pnode = pattern_g.start_nodes[qubit].successor
                 while pnode.successor is not None:
                     if pnode.is_commutable(node):
-                        match(cir_g, pattern_g, cost_dict, {pnode: node}, {}, {qubit: node.qubit}, 0)
+                        match(
+                            cir_g, pattern_g, cost_dict, {pnode: node}, {}, {qubit: node.qubit},
+                            0, early_exit=early_exit
+                        )
                     pnode = pnode.successor
 
             cost = calculate_cost(best_matched_gates.values(), cost_dict)
@@ -501,6 +522,7 @@ def opt_a_circuit(
         cir: Circuit,
         pattern: Circuit,
         cost_dict: Dict[tuple[str, int], int] | None = None,
+        early_exit: bool = True
     ):
     """Optimize ``cir`` with one pattern."""
-    return opt_with_patterns(cir, [pattern], cost_dict)
+    return opt_with_patterns(cir, [pattern], cost_dict, early_exit)

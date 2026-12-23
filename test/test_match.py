@@ -42,9 +42,9 @@ def test_2cx_4q_circuit():
     print(cir_q)
     # cir_q.draw('mpl')
 
-    t_start = time.time()
+    t_start = time.perf_counter()
     cir_n = opt_a_circuit(cir, tm)
-    print(time.time()-t_start)
+    print(time.perf_counter()-t_start)
     cir_n2 = cir_n.to_qis_cir()
     print(cir_n2)
 
@@ -60,9 +60,9 @@ def test_3q5g_template():
     print(cir_q)
     # cir_q.draw('mpl')
 
-    t_start = time.time()
+    t_start = time.perf_counter()
     cir_n = opt_a_circuit(cir,tm)
-    print(time.time()-t_start)
+    print(time.perf_counter()-t_start)
     cir_n2 = cir_n.to_qis_cir()
     print(cir_n2)
 
